@@ -1,2 +1,154 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+import tkinter as tk
+from tkinter import messagebox, simpledialog, ttk
+import mysql.connector
+from mysql.connector import errorcode
+
+DB_NAME = "clinica"
+
+def create_database(cursor):
+    try:
+        cursor.execute(f"CREATE DATABASE {DB_NAME}")
+        print(f"Baza de date '{DB_NAME}' a fost creata.")
+    except mysql.connector.Error as err:
+        print(f"Eroare la creare baza de date: {err}")
+
+try:
+    conn = mysql.connector.connect(
+        host="localhost",
+        user="root",                 #your user
+        password="password"          #your password
+    )
+    cursor = conn.cursor()
+    cursor.execute(f"USE {DB_NAME}")
+except mysql.connector.Error as err:
+    if err.errno == errorcode.ER_BAD_DB_ERROR:
+        create_database(cursor)
+        conn.database = DB_NAME
+    else:
+        print(err)
+        exit()
+
+# Creeaza tabelul inventar daca nu exista
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS inventar (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    denumire VARCHAR(100),
+    cantitate INT,
+    pret FLOAT
+)
+""")
+
+# Functii Tkinter
+def afiseaza_inventar():
+    for i in tree.get_children():
+        tree.delete(i)
+    cursor.execute("SELECT * FROM inventar")
+    produse = cursor.fetchall()
+    for p in produse:
+        tree.insert("", tk.END, values=p)
+
+def adauga_produs():
+    denumire = entry_denumire.get()
+    cantitate = entry_cantitate.get()
+    pret = entry_pret.get()
+    
+    if denumire == "" or cantitate == "" or pret == "":
+        messagebox.showwarning("Eroare", "Completeaza toate campurile!")
+        return
+    
+    try:
+        cantitate = int(cantitate)
+        pret = float(pret)
+    except ValueError:
+        messagebox.showerror("Eroare", "Cantitate trebuie sa fie int, pret float!")
+        return
+
+    cursor.execute("INSERT INTO inventar (denumire, cantitate, pret) VALUES (%s, %s, %s)",
+                   (denumire, cantitate, pret))
+    conn.commit()
+    messagebox.showinfo("Succes", "Produs adaugat!")
+    entry_denumire.delete(0, tk.END)
+    entry_cantitate.delete(0, tk.END)
+    entry_pret.delete(0, tk.END)
+    afiseaza_inventar()
+
+def actualizare_produs():
+    selected = tree.focus()
+    if not selected:
+        messagebox.showwarning("Eroare", "Selecteaza un produs!")
+        return
+    values = tree.item(selected, 'values')
+    id_prod = values[0]
+    
+    denumire = simpledialog.askstring("Actualizare", "Nume produs:", initialvalue=values[1])
+    cantitate = simpledialog.askinteger("Actualizare", "Cantitate:", initialvalue=values[2])
+    pret = simpledialog.askfloat("Actualizare", "Pret:", initialvalue=values[3])
+    
+    if denumire and cantitate is not None and pret is not None:
+        cursor.execute("UPDATE inventar SET denumire=%s, cantitate=%s, pret=%s WHERE id=%s",
+                       (denumire, cantitate, pret, id_prod))
+        conn.commit()
+        messagebox.showinfo("Succes", "Produs actualizat!")
+        afiseaza_inventar()
+
+def sterge_produs():
+    selected = tree.focus()
+    if not selected:
+        messagebox.showwarning("Eroare", "Selecteaza un produs!")
+        return
+    values = tree.item(selected, 'values')
+    id_prod = values[0]
+    confirm = messagebox.askyesno("Stergere", f"Stergi produsul {values[1]}?")
+    if confirm:
+        cursor.execute("DELETE FROM inventar WHERE id=%s", (id_prod,))
+        conn.commit()
+        messagebox.showinfo("Succes", "Produs sters!")
+        afiseaza_inventar()
+
+
+# Interfata Tkinter
+root = tk.Tk()
+root.title("Inventar Clinica")
+root.geometry("700x500")
+
+# Frame adaugare produs
+frame_input = tk.Frame(root, pady=10)
+frame_input.pack()
+
+tk.Label(frame_input, text="Denumire").grid(row=0, column=0, padx=5)
+tk.Label(frame_input, text="Cantitate").grid(row=0, column=1, padx=5)
+tk.Label(frame_input, text="Pret").grid(row=0, column=2, padx=5)
+
+entry_denumire = tk.Entry(frame_input)
+entry_cantitate = tk.Entry(frame_input)
+entry_pret = tk.Entry(frame_input)
+entry_denumire.grid(row=1, column=0, padx=5)
+entry_cantitate.grid(row=1, column=1, padx=5)
+entry_pret.grid(row=1, column=2, padx=5)
+
+btn_adauga = tk.Button(frame_input, text="Adauga produs", command=adauga_produs)
+btn_adauga.grid(row=1, column=3, padx=10)
+
+# Treeview pentru inventar
+tree = ttk.Treeview(root, columns=("ID", "Denumire", "Cantitate", "Pret"), show="headings")
+tree.heading("ID", text="ID")
+tree.heading("Denumire", text="Denumire")
+tree.heading("Cantitate", text="Cantitate")
+tree.heading("Pret", text="Pret")
+tree.pack(fill=tk.BOTH, expand=True, pady=20)
+
+# Frame butoane actiuni
+frame_butoane = tk.Frame(root)
+frame_butoane.pack(pady=10)
+
+btn_actualizeaza = tk.Button(frame_butoane, text="Actualizeaza produs", command=actualizare_produs)
+btn_sterge = tk.Button(frame_butoane, text="Sterge produs", command=sterge_produs)
+btn_actualizeaza.pack(side=tk.LEFT, padx=10)
+btn_sterge.pack(side=tk.LEFT, padx=10)
+
+afiseaza_inventar()
+
+root.mainloop()
+
+cursor.close()
+conn.close()
